@@ -46,6 +46,12 @@ For a Rails application, you would normally want to preboot the `config/boot.rb`
 
 You can also specify a maximum memory footprint that you want to allow for each child process. You can use this feature to automatically guard against poorly designed workers that bloat the Ruby memory heap. Note that you can also use an external process monitor to kill processes with memory bloat; the process manager will restart any process regardless of how it exits.
 
+## Shutdown
+
+When a child process is told to stop (because the manager received TERM or INT, or because the process exceeded its maximum memory), the manager sends it TERM and waits for Sidekiq to shut down. If the process is still running 5 seconds after Sidekiq's shutdown timeout (`-t`, 25 seconds by default), the manager kills it with SIGKILL. The extra 5 seconds let Sidekiq push unfinished jobs back to Redis and let their threads run `ensure` blocks before the process exits.
+
+If your platform kills processes after a fixed time (Heroku sends SIGKILL 30 seconds after TERM), set Sidekiq's timeout low enough that the process can finish shutting down before then.
+
 ## Usage
 
 Install the gem in your sidekiq process and run it with `bundle exec sidekiq-process-manager` or, if you use [bundle binstubs](https://bundler.io/man/bundle-binstubs.1.html), `bin/sidekiq-process-manager`. Command line arguments are passed through to `sidekiq`. If you want to supply on of the `sidekiq-process_manager` specific options, those options should come first and the `sidekiq` options should appear after a `--` flag
