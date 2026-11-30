@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+- The SIGKILL failsafe now waits 5 seconds past Sidekiq's shutdown timeout before killing a child process. It used to fire at the timeout itself, which is when Sidekiq starts its hard shutdown: a process busy with CPU-bound jobs could be killed before it pushed its unfinished jobs back to Redis, losing them, and any process could be killed while its job threads were still running their `ensure` blocks.
+
 ## 1.1.3
 
 ### Added

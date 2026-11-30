@@ -327,7 +327,7 @@ module Sidekiq
 
       def wait_for_children_to_exit
         # Allow the SIGKILL failsafe in ensure_pid_dies time to fire before giving up on a process.
-        remaining = reap_child_processes(pids, monotonic_time + sidekiq_shutdown_timeout + @exit_grace_period)
+        remaining = reap_child_processes(pids, monotonic_time + child_kill_timeout + @exit_grace_period)
 
         unless remaining.empty?
           # Don't leave orphaned processes behind. These pids were never reaped,
@@ -393,13 +393,22 @@ module Sidekiq
         (sidekiq_options[:timeout] || 25).to_f
       end
 
+      # Sidekiq's shutdown timeout is when it starts its hard shutdown, not when
+      # the process is gone: at that point it pushes unfinished jobs back to
+      # Redis, then gives their threads time to run ensure blocks before exiting.
+      # Killing the process at the timeout itself can lose those jobs, so the
+      # process also gets the grace period for exiting.
+      def child_kill_timeout
+        sidekiq_shutdown_timeout + @exit_grace_period
+      end
+
       def ensure_pid_dies(pid)
         # Wait for the process to die, or kill it after a timeout. A pid is
         # removed from the list only once it has been reaped, so the list is the
         # source of truth for liveness; a pid still in it cannot have been reused
         # by the operating system for a different process. Checking with a system
         # call is not reliable since it cannot distinguish a recycled pid.
-        end_time = monotonic_time + sidekiq_shutdown_timeout
+        end_time = monotonic_time + child_kill_timeout
         while monotonic_time < end_time && pids.include?(pid)
           sleep(0.1)
         end
@@ -407,7 +416,7 @@ module Sidekiq
         if pids.include?(pid)
           begin
             ::Process.kill(:KILL, pid)
-            log_warning("Sidekiq process #{pid} failed to exit after #{sidekiq_shutdown_timeout} seconds; killed with SIGKILL")
+            log_warning("Sidekiq process #{pid} failed to exit after #{child_kill_timeout} seconds; killed with SIGKILL")
           rescue Errno::ESRCH
             # The process is already dead
           end

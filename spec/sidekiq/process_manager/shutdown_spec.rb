@@ -72,6 +72,22 @@ RSpec.describe Sidekiq::ProcessManager::Manager do
   end
 
   describe "waiting for child processes to exit" do
+    it "should give Sidekiq its shutdown timeout and a grace period before killing a process" do
+      pid = fork_unresponsive_process
+      manager.instance_variable_set(:@pids, [pid])
+      ::Process.kill(:TERM, pid)
+
+      start_time = monotonic_time
+      manager.send(:ensure_pid_dies, pid)
+      elapsed = monotonic_time - start_time
+
+      # Sidekiq's shutdown timeout is 0.1 seconds in the tests, and the exit
+      # grace period is 0.5 seconds in testing mode.
+      expect(elapsed).to be >= 0.6
+      status = wait_for_reap(pid)
+      expect(status.termsig).to eq Signal.list["KILL"]
+    end
+
     it "should kill and reap processes that do not exit on their own" do
       pids = 2.times.collect { fork_unresponsive_process }
       manager.instance_variable_set(:@pids, pids.dup)
